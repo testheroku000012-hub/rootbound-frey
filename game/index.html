@@ -1,0 +1,177 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ROOTBOUND — Turn-Based Root Tactics</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Georgia,serif;background:#101a12;color:#f3ead2}
+header{display:flex;justify-content:space-between;align-items:center;padding:10px 18px;background:linear-gradient(90deg,#1d3320,#3a2a16);border-bottom:3px solid #c9a44a}
+h1{margin:0;font-size:34px;letter-spacing:4px;color:#ffe9a8}h1 small{font-size:13px;letter-spacing:1px;color:#b9d6a5;display:block}
+button{font:700 15px Georgia,serif;background:#2e5b34;color:#fff;border:2px solid #c9a44a;border-radius:9px;padding:8px 13px;cursor:pointer}
+button:hover{background:#3d7a45}button:disabled{opacity:.45;cursor:default}
+#wrap{display:grid;grid-template-columns:250px 1fr 280px;gap:12px;padding:12px;max-width:1440px;margin:auto}
+.panel{background:#1a2a1c;border:2px solid #526b3f;border-radius:14px;padding:12px}
+.panel h2{margin:0 0 8px;font-size:18px;color:#ffe9a8}.small{font-size:13px;line-height:1.45;color:#d8e6c8}
+#board{display:grid;grid-template-columns:repeat(9,1fr);gap:4px;background:#24351f;padding:8px;border:3px solid #c9a44a;border-radius:16px}
+.tile{aspect-ratio:1;border-radius:10px;position:relative;cursor:pointer;border:2px solid #0006;overflow:hidden;min-height:64px}
+.tile .terr{position:absolute;left:4px;top:2px;font-size:12px;font-weight:700;text-shadow:0 1px 2px #000}
+.tile .cost{position:absolute;right:4px;top:2px;font-size:11px;background:#0008;padding:1px 5px;border-radius:8px}
+.grass{background:linear-gradient(145deg,#5d8a45,#3f6b32)}.grove{background:linear-gradient(145deg,#2f7a4d,#174c2e)}
+.stone{background:linear-gradient(145deg,#8b8d84,#55584f)}.thorn{background:linear-gradient(145deg,#7a4a5e,#4a2438)}
+.water{background:linear-gradient(145deg,#3d7ea6,#1f4d6e)}.root{background:linear-gradient(145deg,#8a6a35,#5b421f)}
+.move{outline:4px solid #ffe066;outline-offset:-4px}.atk{outline:4px solid #ff5a4e;outline-offset:-4px}
+.sel{box-shadow:inset 0 0 0 4px #fff}.cursor{box-shadow:inset 0 0 0 3px #7ee8fa}
+.unit{position:absolute;inset:16% 8% 6%;border-radius:50% 50% 42% 42%;display:flex;flex-direction:column;align-items:center;justify-content:center;border:3px solid #fff8;text-align:center}
+.hero{background:radial-gradient(circle at 35% 25%,#bff0a0,#2e7d32 70%)}.enemy{background:radial-gradient(circle at 35% 25%,#ffb09a,#9e2b25 72%)}
+.unit .icon{font-size:30px;line-height:1;text-shadow:0 2px 3px #000}.unit .nm{font-size:11px;font-weight:900;letter-spacing:.4px;text-shadow:0 1px 2px #000}
+.hpbar{width:86%;height:7px;background:#0009;border-radius:5px;overflow:hidden}.hpfill{height:100%;background:#7ee787}.enemy .hpfill{background:#ff9a7a}
+.done{filter:grayscale(.8) brightness(.65)}
+#order{display:flex;gap:6px;flex-wrap:wrap}.chip{padding:5px 8px;border-radius:14px;background:#2e5b34;border:1px solid #c9a44a;font-size:13px;font-weight:700}
+.chip.e{background:#7a2d28}.chip.now{background:#ffe066;color:#222}
+#log{height:210px;overflow:auto;font-size:13px;line-height:1.5}#log div{border-bottom:1px solid #ffffff22;padding:3px 0}
+.mission{display:block;width:100%;text-align:left;margin:7px 0}.forecast{background:#0d150e;border:1px dashed #c9a44a;border-radius:10px;padding:9px;min-height:74px}
+#banner{font-size:22px;font-weight:900;color:#ffe9a8;text-align:center;padding:6px}
+kbd{background:#000;border:1px solid #aaa;border-radius:4px;padding:0 5px}
+@media(max-width:1000px){#wrap{grid-template-columns:1fr}.tile{min-height:48px}}
+</style></head><body>
+<header><h1>ROOTBOUND<small>Turn-based tactics beneath the World-Tree · every root is a road, every grove a promise</small></h1>
+<div><button onclick="newGame(missionIdx)">↻ Restart</button> <button onclick="toggleSound()" id="snd">♪ Sound on</button></div></header>
+<div id="banner"></div>
+<div id="wrap">
+<aside class="panel"><h2>🌳 Campaign — 3 Missions</h2><div id="missions"></div>
+<h2>How to play</h2><p class="small">Click a hero → yellow tiles = move range (terrain costs shown), red = attack / ability range. Click enemy to strike. Each hero moves + acts once per round, then <b>End Turn</b> and the Rot answers.</p>
+<p class="small"><b>Terrain:</b> 🌿 Grove heal +3 at round start · 🪨 Stone −3 damage taken · 🌵 Thorn 2 damage on entry · 💧 Water costs 2 · 🪵 Root +2 damage dealt.</p>
+<p class="small"><b>Keys:</b> <kbd>Tab</kbd> next hero · <kbd>Arrows</kbd> cursor · <kbd>Enter</kbd> select · <kbd>Q</kbd> ability · <kbd>Space</kbd> end turn · <kbd>U</kbd> undo move</p>
+<h2>Seeded Skirmish</h2><p class="small">Same seed = same forest, every time.</p><button onclick="skirmish()">⚔ Daily Seed Skirmish</button></aside>
+<main><div class="panel" style="margin-bottom:10px"><h2>Turn Order — Round <span id="round">1</span></h2><div id="order"></div></div>
+<div id="board" aria-label="9 by 7 tactics grid"></div>
+<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button id="abilityBtn" onclick="armAbility()">✦ Ability (Q)</button>
+<button onclick="waitUnit()">⏳ Wait</button><button onclick="undoMove()">↩ Undo Move (U)</button>
+<button onclick="endTurn()" style="background:#8a5a1d;font-size:18px">▶ END TURN (Space)</button></div></main>
+<aside class="panel"><h2 id="selName">Select a hero</h2><div id="selInfo" class="small"></div>
+<h2 style="margin-top:14px">⚔ Forecast</h2><div class="forecast small" id="forecast">Hover / click an enemy in red range to see exact damage, terrain and counterattack before you commit. No hidden dice — tactics, not luck.</div>
+<h2 style="margin-top:14px">📜 Battle Log</h2><div id="log"></div></aside>
+</div>
+<script>
+"use strict";
+const W=9,H=7,TERR={'.':['grass','🌱 Grass',1],'G':['grove','🌿 Grove +heal',1],'S':['stone','🪨 Stone cover',1],'T':['thorn','🌵 Thorn 2dmg',1],'W':['water','💧 Water',2],'R':['root','🪵 Root +2dmg',1]};
+const CLASSES={
+ Warden:{icon:'🛡',hp:34,move:3,range:1,dmg:9,ab:'Root Slam',abDesc:'6 dmg + push target 1 tile',cd:2},
+ Thornshot:{icon:'🏹',hp:22,move:4,range:3,dmg:7,ab:'Thorn Volley',abDesc:'5 dmg to target + neighbours',cd:3},
+ Sapcaller:{icon:'✦',hp:20,move:3,range:2,dmg:6,ab:'Sap Mend',abDesc:'Heal ally 10 (range 3)',cd:2},
+ Burrower:{icon:'⛏',hp:26,move:5,range:1,dmg:8,ab:'Undermine',abDesc:'Teleport beside any enemy, 4 dmg',cd:3}};
+const FOES={Rotling:{icon:'🍄',hp:14,move:3,range:1,dmg:5},Barkbrute:{icon:'🪵',hp:30,move:2,range:1,dmg:10},
+ Spitter:{icon:'🦎',hp:16,move:3,range:3,dmg:6},Heartrot:{icon:'💀',hp:52,move:2,range:2,dmg:12}};
+const MISSIONS=[
+{name:'1 · First Roots',goal:'Defeat 4 Rotlings & a Spitter',map:['..G..S...','.T..W..G.','..R.W....','S...R..T.','....W..S.','.G..W.T..','...S..G..'],
+ heroes:[['Warden',0,3],['Thornshot',0,1],['Sapcaller',1,5]],foes:[['Rotling',7,1],['Rotling',8,3],['Rotling',7,5],['Rotling',6,3],['Spitter',8,0]]},
+{name:'2 · The Drowned Hollow',goal:'Cross the water — defeat 6 foes incl. 2 Barkbrutes',map:['.G.WW..S.','..TWW.G..','S..WW..T.','..RWW.R..','.T.WW..G.','..GWW.T..','S..WW..S.'],
+ heroes:[['Warden',0,3],['Thornshot',0,1],['Sapcaller',1,5],['Burrower',0,5]],foes:[['Rotling',7,1],['Barkbrute',8,3],['Rotling',7,5],['Spitter',8,0],['Barkbrute',7,3],['Spitter',8,6]]},
+{name:'3 · Heart of the Rot',goal:'Slay HEARTROT, the boss (52 HP) and its guard',map:['G..S.T..G','.T..R..T.','..S...S..','R...G...R','..S...S..','.T..R..T.','G..S.T..G'],
+ heroes:[['Warden',0,3],['Thornshot',0,1],['Sapcaller',1,5],['Burrower',0,5]],foes:[['Heartrot',8,3],['Barkbrute',7,2],['Barkbrute',7,4],['Spitter',8,0],['Spitter',8,6],['Rotling',6,3]]}];
+let units=[],sel=null,missionIdx=0,round=1,phase='player',abilityArmed=false,undoSnap=null,cursor={x:0,y:3},soundOn=true,seed=1,over=false;
+const $=id=>document.getElementById(id),key=(x,y)=>x+','+y,dist=(a,b)=>Math.abs(a.x-b.x)+Math.abs(a.y-b.y);
+function rng(){seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff}
+function beep(f,d=.12){if(!soundOn)return;try{const c=beep.c||(beep.c=new AudioContext()),o=c.createOscillator(),g=c.createGain();o.frequency.value=f;g.gain.value=.06;o.connect(g).connect(c.destination);o.start();g.gain.exponentialRampToValueAtTime(.001,c.currentTime+d);o.stop(c.currentTime+d)}catch(e){}}
+function toggleSound(){soundOn=!soundOn;$('snd').textContent=soundOn?'♪ Sound on':'♪ Sound off'}
+function log(m){const d=document.createElement('div');d.textContent=m;$('log').prepend(d)}
+function terrAt(x,y){return MISSIONS[missionIdx].map[y][x]}
+function unitAt(x,y){return units.find(u=>u.hp>0&&u.x===x&&u.y===y)}
+function makeUnit(kind,x,y,side){const b=side==='hero'?CLASSES[kind]:FOES[kind];return{kind,x,y,side,icon:b.icon,hp:b.hp,max:b.hp,move:b.move,range:b.range,dmg:b.dmg,moved:false,acted:false,cd:0}}
+function newGame(i){missionIdx=i;round=1;phase='player';over=false;abilityArmed=false;undoSnap=null;
+ const m=MISSIONS[i];units=[...m.heroes.map(h=>makeUnit(h[0],h[1],h[2],'hero')),...m.foes.map(f=>makeUnit(f[0],f[1],f[2],'enemy'))];
+ sel=units[0];$('log').innerHTML='';log('🌳 '+m.name+' — '+m.goal);log('Your move: click a hero, follow the yellow roots.');
+ $('banner').textContent=m.name+' — '+m.goal;render()}
+function skirmish(){seed=+new Date().toISOString().slice(0,10).replaceAll('-','');missionIdx=1;newGame(1);
+ units.filter(u=>u.side==='enemy').forEach(u=>{u.x=6+Math.floor(rng()*3);u.y=Math.floor(rng()*7)});log('⚔ Daily seed skirmish — same forest all day.');render()}
+function reachable(u){const seen=new Map([[key(u.x,u.y),0]]),q=[{x:u.x,y:u.y,c:0}];
+ while(q.length){const cur=q.shift();for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const x=cur.x+dx,y=cur.y+dy;
+  if(x<0||y<0||x>=W||y>=H)continue;const c=cur.c+TERR[terrAt(x,y)][2];if(c>u.move)continue;
+  const occ=unitAt(x,y);if(occ&&occ!==u)continue;
+  if(!seen.has(key(x,y))||c<seen.get(key(x,y))){seen.set(key(x,y),c);q.push({x,y,c})}}}return seen}
+function dmgCalc(att,def,base){let d=base??att.dmg;if(terrAt(att.x,att.y)==='R')d+=2;if(terrAt(def.x,def.y)==='S')d-=3;return Math.max(1,d)}
+function forecast(att,def){const d=dmgCalc(att,def),counter=def.hp>d&&dist(att,def)<=def.range?dmgCalc(def,att):0;
+ return `${att.icon} ${att.kind} → ${def.icon} ${def.kind}: <b>${d} damage</b> (${def.hp}→${Math.max(0,def.hp-d)} HP)`+
+ (terrAt(att.x,att.y)==='R'?' · 🪵 root bonus +2':'')+(terrAt(def.x,def.y)==='S'?' · 🪨 stone cover −3':'')+
+ `<br>Counterattack: <b>${counter?counter+' damage':'none'}</b> · Range ${dist(att,def)}/${att.range} · Deterministic — what you see is what lands.`}
+function render(){const m=MISSIONS[missionIdx];$('round').textContent=round;
+ $('missions').innerHTML=MISSIONS.map((mm,i)=>`<button class="mission" onclick="newGame(${i})">${i===missionIdx?'▶ ':''}${mm.name}<br><small>${mm.goal}</small></button>`).join('');
+ const order=[...units.filter(u=>u.hp>0)].sort((a,b)=>(a.side===b.side?b.move-a.move:a.side==='hero'?-1:1));
+ $('order').innerHTML=order.map(u=>`<span class="chip ${u.side==='enemy'?'e':''} ${u===sel?'now':''}">${u.icon} ${u.kind} ${u.hp}♥</span>`).join('')+
+  `<span class="chip">${phase==='player'?'🟢 YOUR TURN':'🔴 ROT TURN'}</span>`;
+ const reach=sel&&sel.side==='hero'&&!sel.moved&&phase==='player'?reachable(sel):new Map();
+ let html='';for(let y=0;y<H;y++)for(let x=0;x<W;x++){const t=terrAt(x,y),u=unitAt(x,y);
+  const isMove=reach.has(key(x,y))&&!(x===sel.x&&y===sel.y);
+  const isAtk=sel&&sel.side==='hero'&&!sel.acted&&u&&((abilityArmed&&sel.kind==='Sapcaller'&&u.side==='hero'&&dist(sel,u)<=3)||
+   (abilityArmed&&sel.kind==='Burrower'&&u.side==='enemy')||(!abilityArmed&&u.side==='enemy'&&dist(sel,u)<=sel.range)||
+   (abilityArmed&&u.side==='enemy'&&dist(sel,u)<=(sel.kind==='Thornshot'?3:1)));
+  html+=`<div class="tile ${TERR[t][0]} ${isMove?'move':''} ${isAtk?'atk':''} ${u&&u===sel?'sel':''} ${cursor.x===x&&cursor.y===y?'cursor':''}" onclick="clickTile(${x},${y})" title="${TERR[t][1]}">
+   <span class="terr">${TERR[t][1].split(' ')[0]}</span><span class="cost">${TERR[t][2]}👣</span>
+   ${u?`<div class="unit ${u.side} ${u.side==='hero'&&(u.moved&&u.acted)?'done':''}"><span class="icon">${u.icon}</span><span class="nm">${u.kind.toUpperCase()}</span>
+   <span class="hpbar"><span class="hpfill" style="display:block;width:${Math.max(0,u.hp/u.max*100)}%"></span></span><span class="nm">${u.hp}/${u.max} HP</span></div>`:''}</div>`}
+ $('board').innerHTML=html;
+ if(sel){const c=CLASSES[sel.kind];$('selName').textContent=`${sel.icon} ${sel.kind} — ${sel.hp}/${sel.max} HP`;
+  $('selInfo').innerHTML=c?`Move <b>${sel.move}</b> · Range <b>${sel.range}</b> · Damage <b>${sel.dmg}</b><br>✦ <b>${c.ab}</b>: ${c.abDesc} ${sel.cd?`(cooldown ${sel.cd})`:'(ready — press Q)'}<br>Status: ${sel.moved?'moved ✓':'can move'} · ${sel.acted?'acted ✓':'can act'} · on ${TERR[terrAt(sel.x,sel.y)][1]}`:`Enemy — move ${sel.move}, range ${sel.range}, damage ${sel.dmg}`;
+  $('abilityBtn').disabled=!(sel.side==='hero'&&!sel.acted&&sel.cd===0);$('abilityBtn').textContent=c?`✦ ${c.ab} (Q)`:'✦ Ability'}
+ checkEnd()}
+function checkEnd(){if(over)return;const heroes=units.filter(u=>u.side==='hero'&&u.hp>0),foes=units.filter(u=>u.side==='enemy'&&u.hp>0);
+ if(!foes.length){over=true;$('banner').textContent=`🏆 VICTORY in ${round} rounds — the roots hold! ${missionIdx<2?'Next mission unlocked ▶':''}`;log('🏆 Victory!');beep(880,.3)}
+ else if(!heroes.length){over=true;$('banner').textContent='💀 The Rot takes the grove… Restart and try another root.';log('💀 Defeat.');beep(160,.4)}}
+function hurt(att,def,base,label){const d=dmgCalc(att,def,base);def.hp-=d;log(`${label||'⚔'} ${att.kind} hits ${def.kind} for ${d} (${Math.max(0,def.hp)} HP left)`);beep(def.side==='enemy'?520:220);
+ if(def.hp<=0)log(`💥 ${def.kind} falls!`);return d}
+function clickTile(x,y){cursor={x,y};if(over||phase!=='player')return;const u=unitAt(x,y);
+ if(u&&u.side==='hero'&&!(abilityArmed&&sel&&sel.kind==='Sapcaller')){sel=u;abilityArmed=false;render();return}
+ if(!sel||sel.side!=='hero')return;
+ if(u){$('forecast').innerHTML=forecast(sel,u);
+  if(!sel.acted&&abilityArmed&&useAbility(u))return;
+  if(!sel.acted&&u.side==='enemy'&&dist(sel,u)<=sel.range){hurt(sel,u);sel.acted=true;
+   if(u.hp>0&&dist(sel,u)<=u.range)hurt(u,sel,null,'↩ Counter:');render();return}
+  render();return}
+ if(!sel.moved&&reachable(sel).has(key(x,y))){undoSnap={u:sel,x:sel.x,y:sel.y,hp:sel.hp};
+  sel.x=x;sel.y=y;sel.moved=true;log(`👣 ${sel.kind} moves to ${TERR[terrAt(x,y)][1]}`);beep(340);
+  if(terrAt(x,y)==='T'){sel.hp-=2;log(`🌵 Thorns bite ${sel.kind} for 2`)}render()}}
+function armAbility(){if(sel&&sel.cd===0&&!sel.acted){abilityArmed=!abilityArmed;log(abilityArmed?`✦ ${CLASSES[sel.kind].ab} armed — click a red target`:'Ability cancelled');render()}}
+function useAbility(u){const k=sel.kind;
+ if(k==='Sapcaller'&&u.side==='hero'&&dist(sel,u)<=3){u.hp=Math.min(u.max,u.hp+10);log(`✦ Sap Mend heals ${u.kind} +10 → ${u.hp} HP`)}
+ else if(k==='Warden'&&u.side==='enemy'&&dist(sel,u)<=1){hurt(sel,u,6,'🛡 Root Slam:');
+  const dx=Math.sign(u.x-sel.x),dy=Math.sign(u.y-sel.y),nx=u.x+dx,ny=u.y+dy;
+  if(u.hp>0&&nx>=0&&ny>=0&&nx<W&&ny<H&&!unitAt(nx,ny)){u.x=nx;u.y=ny;log(`↪ ${u.kind} pushed back!`)}}
+ else if(k==='Thornshot'&&u.side==='enemy'&&dist(sel,u)<=3){hurt(sel,u,5,'🏹 Thorn Volley:');
+  units.filter(e=>e.side==='enemy'&&e!==u&&e.hp>0&&dist(e,u)===1).forEach(e=>hurt(sel,e,5,'🏹 Splash:'))}
+ else if(k==='Burrower'&&u.side==='enemy'){const spot=[[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dy])=>[u.x+dx,u.y+dy])
+   .find(([x,y])=>x>=0&&y>=0&&x<W&&y<H&&!unitAt(x,y));if(!spot)return false;
+  sel.x=spot[0];sel.y=spot[1];sel.moved=true;hurt(sel,u,4,'⛏ Undermine:')}
+ else return false;
+ sel.acted=true;sel.cd=CLASSES[k].cd;abilityArmed=false;beep(700,.18);render();return true}
+function waitUnit(){if(sel&&sel.side==='hero'){sel.moved=true;sel.acted=true;log(`⏳ ${sel.kind} waits, roots listening.`);nextHero();render()}}
+function undoMove(){if(undoSnap&&!undoSnap.u.acted){undoSnap.u.x=undoSnap.x;undoSnap.u.y=undoSnap.y;undoSnap.u.hp=undoSnap.hp;undoSnap.u.moved=false;sel=undoSnap.u;undoSnap=null;log('↩ Move undone.');render()}}
+function nextHero(){const h=units.filter(u=>u.side==='hero'&&u.hp>0&&!(u.moved&&u.acted));if(h.length)sel=h[0]}
+function endTurn(){if(over||phase!=='player')return;phase='enemy';abilityArmed=false;log('🔴 The Rot stirs…');render();
+ setTimeout(enemyTurn,450)}
+function enemyTurn(){for(const e of units.filter(u=>u.side==='enemy'&&u.hp>0)){
+  const heroes=units.filter(u=>u.side==='hero'&&u.hp>0);if(!heroes.length)break;
+  heroes.sort((a,b)=>a.hp-b.hp||dist(e,a)-dist(e,b));let target=heroes.find(h=>dist(e,h)<=e.range)||heroes[0];
+  if(dist(e,target)>e.range){const reach=[...reachable(e).keys()].map(s=>s.split(',').map(Number))
+    .sort((a,b)=>(Math.abs(a[0]-target.x)+Math.abs(a[1]-target.y))-(Math.abs(b[0]-target.x)+Math.abs(b[1]-target.y)));
+   if(reach.length){[e.x,e.y]=reach[0];if(terrAt(e.x,e.y)==='T')e.hp-=2}}
+  target=units.filter(u=>u.side==='hero'&&u.hp>0&&dist(e,u)<=e.range).sort((a,b)=>a.hp-b.hp)[0];
+  if(target&&e.hp>0)hurt(e,target)}
+ round++;phase='player';undoSnap=null;
+ units.filter(u=>u.hp>0).forEach(u=>{u.moved=false;u.acted=false;if(u.cd>0)u.cd--;
+  if(u.side==='hero'&&terrAt(u.x,u.y)==='G'&&u.hp<u.max){u.hp=Math.min(u.max,u.hp+3);log(`🌿 Grove heals ${u.kind} +3`)}});
+ nextHero();log(`🟢 Round ${round} — your turn.`);render()}
+document.addEventListener('keydown',e=>{if(e.key===' '){e.preventDefault();endTurn()}
+ else if(e.key==='Tab'){e.preventDefault();const h=units.filter(u=>u.side==='hero'&&u.hp>0);sel=h[(h.indexOf(sel)+1)%h.length];render()}
+ else if(e.key.toLowerCase()==='q')armAbility();else if(e.key.toLowerCase()==='u')undoMove();
+ else if(e.key.startsWith('Arrow')){cursor.x=Math.max(0,Math.min(W-1,cursor.x+(e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0)));
+  cursor.y=Math.max(0,Math.min(H-1,cursor.y+(e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0)));render()}
+ else if(e.key==='Enter')clickTile(cursor.x,cursor.y)});
+// Screenshot states: dense, honest mid-battle renders of the real game.
+const q=new URLSearchParams(location.search),shot=q.get('shot');
+if(shot==='boss'){newGame(2);units[0].x=5;units[0].y=3;units[1].x=6;units[1].y=2;units[2].x=4;units[2].y=5;units[3].x=5;units[3].y=5;
+ units.forEach((u,i)=>{if(i%2)u.hp=Math.ceil(u.hp*.65)});round=4;sel=units[1];
+ log('🏹 Thornshot lines up Heartrot — forecast shows exact damage.');$('forecast').innerHTML=forecast(sel,units.find(u=>u.kind==='Heartrot'));render()}
+else if(shot==='play'){newGame(1);units[0].x=6;units[0].y=3;units[1].x=3;units[1].y=1;units[2].x=3;units[2].y=5;units[3].x=5;units[3].y=5;
+ units.forEach((u,i)=>{if(i%3===0)u.hp=Math.ceil(u.hp*.75)});round=3;sel=units[0];
+ log('🛡 Warden on the root bridge — yellow move range, red Barkbrute in reach.');
+ $('forecast').innerHTML=forecast(sel,units.find(u=>u.kind==='Barkbrute'));render()}
+else if(shot==='victory'){newGame(0);units.filter(u=>u.side==='enemy').forEach(u=>u.hp=0);round=5;render()}
+else newGame(0);
+</script></body></html>
